@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Zeta Text Flip (iframe edition)
 // @namespace    https://github.com/zdbookmarklet/Text-Flip
-// @version      1.2.9
+// @version      1.2.10
 // @description  Original Text Flip UI and transforms inside the Zeta chat iframe, with cross-origin settings migration.
 // @match        https://zeta-ai.io/*
 // @match        https://frame.pingpong.ai/*
@@ -117,7 +117,7 @@ function deleteSpeakerBubbles(s,find){const name=String(find).trim().replace(/^@
  const length=t=>Array.from(t.replace(/(?<!\\)\*/gu,'').trim().replace(/\s+/gu,' ')).length;
  const infos=blocks.map(b=>{
   const t=b.body,candidates=new Map();
-  const add=(a,z,p)=>{if(a<=0||z>=t.length||!t.slice(0,a).trim()||!t.slice(z).trim())return;const old=candidates.get(z);if(!old||p<old.p)candidates.set(z,{a,z,p});};
+  const add=(a,z,p,inside=false)=>{if(a<=0||z>=t.length||!t.slice(0,a).replace(/\*/g,'').trim()||!t.slice(z).replace(/\*/g,'').trim())return;const old=candidates.get(z);if(!old||p<old.p)candidates.set(z,{a,z,p,inside});};
   if(!b.raw&&b.speaker!==null){
    let inside=false;const marks=[];
    for(let i=0;i<t.length;i++){if(t[i]==='\\'){i++;continue;}if(t[i]==='*'){marks.push({i,open:!inside});inside=!inside;}}
@@ -126,12 +126,14 @@ function deleteSpeakerBubbles(s,find){const name=String(find).trim().replace(/^@
     for(let i=0;i<t.length;i++){
      if(t[i]==='\\'){i++;continue;}
      if(t[i]==='*'){inside=!inside;continue;}
-     if(!inside&&/\s/u.test(t[i])){
+     if(/\s/u.test(t[i])){
       let j=i+1;while(j<t.length&&/\s/u.test(t[j]))j++;
       const n=(t.slice(i,j).match(/\n/g)||[]).length;
       if(!protectedAt(i)){
-       if(n)add(i,j,n>=2?0:0.12);
-       else if(/[.!?。！？…~～]["'”’」』)\]]*$/u.test(t.slice(Math.max(0,i-12),i)))add(i,j,0.28);
+       const sentence=/[.!?。！？…~～]["'”’」』)\]]*$/u.test(t.slice(Math.max(0,i-12),i));
+       if(n)add(i,j,(n>=2?0:0.12)+(inside?0.35:0),inside);
+       else if(sentence)add(i,j,inside?0.55:0.28,inside);
+       else if(inside&&t[i-1]!=='*'&&t[j]!=='*')add(i,j,2.5,true);
       }
       i=j-1;
      }
@@ -156,12 +158,12 @@ function deleteSpeakerBubbles(s,find){const name=String(find).trim().replace(/^@
   dp[0][0]={cost:0,prev:-1};
   const before=points.map(p=>length(t.slice(0,p.a))),after=points.map(p=>length(t.slice(0,p.z)));
   for(let k=1;k<=max;k++)for(let j=k;j<=end;j++)for(let i=k-1;i<j;i++){
-   const prev=dp[k-1][i];if(!prev||points[i].z>=points[j].a)continue;
+   const prev=dp[k-1][i];if(!prev||points[i].z>=points[j].a||!t.slice(points[i].z,points[j].a).replace(/\*/g,'').trim())continue;
    const size=Math.max(1,before[j]-after[i]),cost=prev.cost+Math.pow((size-mean)/mean,2)+(j===end?0:points[j].p);
    if(!dp[k][j]||cost<dp[k][j].cost-1e-9)dp[k][j]={cost,prev:i};
   }
   const result=[];
-  for(let k=1;k<=max;k++){if(!dp[k][end])continue;let j=end,parts=[];for(let q=k;q>0;q--){const i=dp[q][j].prev;parts.unshift(t.slice(points[i].z,points[j].a));j=i;}result.push({cost:dp[k][end].cost,parts,n:k});}
+  for(let k=1;k<=max;k++){if(!dp[k][end])continue;let j=end,parts=[];for(let q=k;q>0;q--){const i=dp[q][j].prev;parts.unshift((points[i].inside?'*':'')+t.slice(points[i].z,points[j].a)+(points[j].inside?'*':''));j=i;}result.push({cost:dp[k][end].cost,parts,n:k});}
   return result;
  });
  let plan=new Map([[0,{cost:0,choices:[]}]]);
